@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         VCGamers Auto Promo
 // @namespace    local
-// @version      2.6
-// @description  Refresh jam 14:59:59, pilih produk, isi promo + ID, pilih QRIS, bayar
+// @version      3.6
+// @description  Refresh jam 15:00:00, pilih produk, isi promo + ID, pilih QRIS, bayar
 // @match        https://vcgamers.com/*
 // @match        https://www.vcgamers.com/*
 // @run-at       document-idle
@@ -41,6 +41,12 @@
   /* ============================================== */
 
   const KEY = 'vc_armed';
+  // Refresh ulang otomatis: dari catatan nyata, kartu flash sale baru tersedia ~15:00:07-15:00:13 dan HARUS refresh lagi untuk melihatnya.
+  // Tiap halaman dimuat, kalau kartu belum ada setelah WAIT_MS -> refresh lagi, maksimal MAX kali / WINDOW_MS sejak refresh pertama.
+  const CAMP_KEY = 'vc_camp';
+  const RELOAD = { WAIT_MS: 1400, MAX: 14, WINDOW_MS: 45000 };
+  const campGet = () => { try { return JSON.parse(sessionStorage.getItem(CAMP_KEY) || 'null'); } catch (e) { return null; } };
+  const campSet = (c) => { try { sessionStorage.setItem(CAMP_KEY, JSON.stringify(c)); } catch (e) {} };
   const resolveProduct = () => { try { const p = JSON.parse(localStorage.getItem('vc_accounts_v1')).product; if (p === 'FF' || p === 'WDP') return p; } catch (e) {} return CFG.PRODUCT; };
   const isMine = (e) => badge.contains(e) || panel.contains(e); // elemen milik script ini (badge + menu) jangan ikut dicari/diklik
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s)).filter((e) => !isMine(e));
@@ -69,6 +75,34 @@
     ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach((t) =>
       e.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true }))
     );
+  }
+  // layar ikut ke bagian yang sedang dikerjakan (hanya digeser kalau elemennya belum kelihatan jelas)
+  const goTo = (e) => {
+    try {
+      const r = e.getBoundingClientRect(), vh = window.innerHeight || 800;
+      if (r.top < 110 || r.bottom > vh - 170) e.scrollIntoView({ block: 'center' });
+    } catch (err) {}
+  };
+  // sentuhan seperti jari asli di titik tengah elemen (pointer + touch + mouse + click), TANPA menggeser layar
+  function tap(e) {
+    const r = e.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    let t = document.elementFromPoint(x, y);
+    if (!t || !(e.contains(t) || t.contains(e))) t = e;
+    const base = { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, screenX: x, screenY: y };
+    const PE = window.PointerEvent || MouseEvent;
+    const fire = (type, C, extra) => { try { t.dispatchEvent(new C(type, Object.assign({}, base, extra))); } catch (err) {} };
+    const touch = (type) => {
+      try {
+        const tc = new Touch({ identifier: 1, target: t, clientX: x, clientY: y });
+        const list = type === 'touchend' ? [] : [tc];
+        t.dispatchEvent(new TouchEvent(type, Object.assign({}, base, { touches: list, targetTouches: list, changedTouches: [tc] })));
+      } catch (err) {}
+    };
+    const pe = { pointerId: 1, pointerType: 'touch', isPrimary: true };
+    fire('pointerdown', PE, pe); touch('touchstart'); fire('mousedown', MouseEvent);
+    fire('pointerup', PE, pe); touch('touchend'); fire('mouseup', MouseEvent);
+    fire('click', MouseEvent);
   }
   function setVal(el, v) {
     const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set;
@@ -384,7 +418,7 @@
     ]));
 
     // tombol mulai menempel di dasar
-    panel.append(el('div', { className: 'vca-ft' }, [el('button', { className: 'vca-go', textContent: 'Mulai sekarang', onclick: () => { closePanel(); sessionStorage.removeItem(KEY); run(); } }), el('div', { className: 'vca-by', textContent: 'by Foxy Slwly' })]));
+    panel.append(el('div', { className: 'vca-ft' }, [el('button', { className: 'vca-go', textContent: 'Mulai sekarang', onclick: () => { closePanel(); sessionStorage.removeItem(KEY); sessionStorage.removeItem(CAMP_KEY); run(); } }), el('div', { className: 'vca-by', textContent: 'by Foxy Slwly' })]));
   }
   // tinggi sheet mengikuti area layar yang kelihatan, tidak menutupi badge
   const fitPanel = () => {
@@ -398,7 +432,10 @@
   badge.onclick = () => { if (getComputedStyle(panel).display === 'none') openPanel(); else closePanel(); };
 
   // ---------- proses utama ----------
-  async function run() {
+  function run() {
+    return run0().catch((e) => { running = false; say('ERROR: ' + ((e && e.message) || e)); console.error('[VCAuto]', e); });
+  }
+  async function run0() {
     const prod = resolveProduct();
     const P = PROFILES[prod];
     if (!P) return say('STOP: hari ini tidak ada jadwal produk');
@@ -424,8 +461,19 @@
     say('Pilih kartu produk', '1/5');
     const priceCard = (t) => t.length < 140 && /rp\s?[\d.]+/.test(t) && !/total\s*rp/.test(t) && /(diamond|dm\b|weekly|pass)/.test(t);
     const byKw = () => find('div,li,button,label,section', (t) => { const n = t.replace(/[.,]/g, ''); return n.length < 120 && P.card.every((k) => n.includes(k)) && !(P.skip || []).some((k) => n.includes(k)) && !/total\s*rp/.test(n) && /rp\s?\d+/.test(n); });
+    // Hasil pencarian bisa berupa PEMBUNGKUS kartu (teksnya sama dengan isinya). Klik pada pembungkus tidak turun ke tombol di dalamnya,
+    // jadi pilih elemen yang benar-benar bisa diklik: <button>/<a> di dalamnya, atau elemen paling dalam yang teksnya sama.
+    const refine = (e) => {
+      if (!e) return e;
+      if (e.matches('button,[role=button],a')) return e;
+      const kids = Array.from(e.querySelectorAll('button,[role=button],a')).filter((x) => vis(x) && priceCard(tx(x)));
+      if (kids.length === 1) return kids[0];
+      let cur = e;
+      for (;;) { const nx = Array.from(cur.children).find((ch) => vis(ch) && tx(ch) === tx(cur)); if (!nx) break; cur = nx; }
+      return cur;
+    };
     const findCard = (strict) => {
-      if (CFG.CARD_FIRST) { const k0 = byKw(); if (k0) return k0; }
+      if (CFG.CARD_FIRST) { const k0 = byKw(); if (k0) return refine(k0); }
       // 1) kartu pertama tepat di bawah judul yang memuat kode promo (FFSERIBUAN / WDPSERIBUAN) atau judul alternatif (P.head)
       const code = P.code.toLowerCase();
       const heads = $$('div,span,p,h1,h2,h3,h4').filter((e) => { const t = tx(e); return t.length < 120 && (t.includes(code) || (P.head || []).some((k) => t.includes(k))) && vis(e); });
@@ -438,17 +486,17 @@
           if (d >= -5 && d < bd) { bd = d; best = k; }
         });
       });
-      if (best) return best;
+      if (best) return refine(best);
       // 2) kartu dengan kata kunci tambahan (opsional)
       const c = byKw();
-      if (c) return c;
+      if (c) return refine(c);
       // c) cadangan khusus tes: kartu apa saja yang ada harganya
-      if (!strict && CFG.CARD_FALLBACK_ANY) return cards.sort((x, y) => tx(x).length - tx(y).length)[0];
+      if (!strict && CFG.CARD_FALLBACK_ANY) return refine(cards.sort((x, y) => tx(x).length - tx(y).length)[0]);
       return null;
     };
     let picked = false, chosen = null;
-    for (let i = 0; i < 200 && left(); i++) {
-      const c = findCard(i < 30); // 3 detik pertama ketat, sesudahnya boleh cadangan
+    for (let i = 0; i < 400 && left(); i++) {
+      const c = findCard(i < 60); // 3 detik pertama ketat, sesudahnya boleh cadangan
       if (c) {
         // klik elemen kartu paling dalam yang punya harga, lalu juga induknya yang bisa diklik
         click(c);
@@ -457,25 +505,42 @@
         picked = true; chosen = c;
         break;
       }
-      if (i === 40) say('Kartu belum ketemu', '1/5');
-      await sleep(100);
+      if (!c && i * 50 >= RELOAD.WAIT_MS) {
+        const camp = campGet();
+        if (camp && camp.n < RELOAD.MAX && Date.now() - camp.start < RELOAD.WINDOW_MS) {
+          camp.n++; campSet(camp);
+          say('Kartu flash sale belum muncul, refresh ulang (' + camp.n + '/' + RELOAD.MAX + ')', '1/5');
+          sessionStorage.setItem(KEY, String(Date.now()));
+          running = false;
+          location.reload();
+          return;
+        }
+      }
+      if (i === 80) say('Kartu belum ketemu', '1/5');
+      await sleep(50);
     }
+    try { sessionStorage.removeItem(CAMP_KEY); } catch (e) {}
     if (!picked) return stop('kartu produk tidak ketemu');
     await sleep(500);
     // verifikasi 1: kalau Total masih Rp0, kartu belum benar-benar terpilih -> coba cara klik lain
     const totalZero = () => /total\s*rp\s*0(?![\d.,])/.test(body());
     if (totalZero()) {
-      const tries = [() => chosen.click()];
-      for (let k = 0, p = chosen.parentElement; k < 3 && p && p !== document.body; k++, p = p.parentElement) { const q = p; tries.push(() => click(q), () => q.click()); }
-      for (const t of tries) {
-        if (!left()) break;
-        say('Kartu belum terpilih, coba cara lain', '1/5');
-        try { t(); } catch (e) {}
-        await sleep(500);
-        if (!totalZero()) break;
+      // situs bisa menggambar ulang daftar saat bagian flash sale muncul -> kartu dicari ulang tiap percobaan.
+      // Layar tetap di kartu (tidak klik bagian induk besar yang membuat layar loncat).
+      const until = Date.now() + 20000;
+      let k = 0;
+      while (totalZero() && left() && Date.now() < until) {
+        const f = findCard(true);
+        if (f) chosen = f;
+        say('Kartu belum terpilih, coba lagi (' + (k + 1) + ')', '1/5');
+        goTo(chosen);
+        try { [() => tap(chosen), () => chosen.click(), () => chosen.parentElement && chosen.parentElement.click(), () => tap(chosen)][k % 4](); } catch (e) {}
+        k++;
+        await sleep(400);
       }
-      say(totalZero() ? 'Kartu diklik tapi Total masih Rp0' : 'Kartu terpilih', '1/5');
-      await sleep(400);
+      if (totalZero()) return stop('kartu diklik tapi Total tetap Rp0, cek halaman');
+      say('Kartu terpilih', '1/5');
+      await sleep(150);
     }
     // verifikasi 2: pastikan produk yang terpilih memang kartu kita. Situs kadang memulihkan pilihan lama (mis. Monthly Epic Bundle
     // dari sesi sebelumnya) beberapa detik setelah halaman dimuat. Nama produk terbaca dari bar bawah (di atas "Total").
@@ -501,8 +566,9 @@
       if (bar.includes(ownTitle)) return 'ok';
       return others.some((s) => bar.includes(s)) ? 'wrong' : 'unknown';
     };
+    const RECHECK_MS = 300; // jeda cek ulang pilihan kartu (dulu 1200 ms = 2,4 dtk sebelum promo; naikkan lagi kalau situs sering memulihkan pilihan lama)
     for (let k = 0; k < 4 && left(); k++) {
-      await sleep(1200);
+      await sleep(RECHECK_MS);
       if (selState() !== 'wrong') { if (k >= 1) break; continue; }
       say('Produk berubah, pilih ulang kartu', '1/5');
       if (!chosen.isConnected) chosen = byKw() || chosen;
@@ -514,12 +580,32 @@
 
     // 2. isi promo
     say('Isi promo ' + P.code, '2/5');
-    let promoOk = false, submitted = false;
-    const getPromoInp = () => $$('input').find((x) => vis(x) && (x.placeholder || '').toLowerCase().includes('promo'));
+    let promoOk = false, submitted = false, why = '', stage = '2/5';
+    let lastDiag = '';
+    const diag = (m) => { why = m; if (m === lastDiag) return; lastDiag = m; console.log('[VCAuto promo]', m); }; // alasan hanya ke console & pesan STOP, pil tidak berubah
+    const snip = (txt, re) => { const m = re.exec(txt); if (!m) return ''; const a = Math.max(0, m.index - 25); return '"' + txt.slice(a, m.index + m[0].length + 25).replace(/\s+/g, ' ') + '"'; };
+    const OLD_RE = /melebihi|tidak valid|tidak dapat|habis|kuota|promo[^\n]{0,25}tidak ditemukan/;
+    const NEW_RE = /melebihi|tidak valid|tidak dapat digunakan|kuota promo|promo[^\n]{0,25}tidak ditemukan/;
+    // input di dalam popup "Daftar Promo" (cadangan kalau placeholder-nya tidak memuat kata promo)
+    const sheetInput = () => {
+      const h = $$('div,span,p,b,strong,h1,h2,h3,h4').find((e) => vis(e) && tx(e) === 'daftar promo');
+      if (!h) return null;
+      for (let e = h.parentElement, k = 0; e && k < 6; e = e.parentElement, k++) {
+        if ((e.innerText || '').toLowerCase().includes('player id')) break; // sudah naik sampai level halaman
+        const i = $$('input').find((x) => vis(x) && e.contains(x));
+        if (i) return i;
+      }
+      return null;
+    };
+    const getPromoInp = () => $$('input').find((x) => vis(x) && !/login|masuk/.test((x.placeholder || '').toLowerCase()) && /promo|voucher/.test(((x.placeholder || '') + ' ' + (x.getAttribute('aria-label') || '') + ' ' + (x.name || '') + ' ' + (x.id || '')).toLowerCase())) || sheetInput();
     // error hanya dicek di sekitar kolom promo, bukan seluruh halaman
-    const errNear = (inp) => {
-      const box = inp.closest('form,[role=dialog],[class*=modal],[class*=sheet]') || (inp.parentElement && inp.parentElement.parentElement) || inp;
-      return /melebihi|tidak valid|tidak dapat digunakan|kuota promo|promo[^\n]{0,25}tidak ditemukan/.test((box.innerText || '').toLowerCase());
+    const boxOf = (inp) => {
+      let e = inp.parentElement;
+      for (let k = 0; k < 10 && e && e !== document.body; k++, e = e.parentElement) {
+        const t = (e.innerText || '').toLowerCase();
+        if (t.includes('reset promo') || t.includes('daftar promo')) return e;
+      }
+      return inp.closest('form,[role=dialog],[class*=modal],[class*=sheet]') || (inp.parentElement && inp.parentElement.parentElement) || inp;
     };
     // sudah terpasang? kode promo tampil di bawah judul "Pakai Promo"
     const alreadyApplied = () => {
@@ -531,34 +617,108 @@
         return vis(e) && t.length < 80 && t.includes(code) && e.getBoundingClientRect().top > hb && !e.querySelector('input');
       });
     };
-    for (let i = 0; i < CFG.MAX_PROMO_RETRY && left(); i++) {
-      if (alreadyApplied()) { promoOk = true; break; }
+    const code = P.code.toLowerCase();
+    // elemen biasa (div/span, bukan <button>) yang tulisannya cocok; klik lewat event tetap jalan
+    // urut: teks terpendek dulu; kalau sama (pembungkus vs isinya), ambil yang PALING DALAM, karena event klik naik ke pembungkus tapi tidak turun ke isi
+    const depthOf = (e) => { let d = 0; for (; e.parentElement; e = e.parentElement) d++; return d; };
+    const byLenDeep = (a, b) => tx(a).length - tx(b).length || depthOf(b) - depthOf(a);
+    const anyEl = (fn) => $$('div,span,p,li,a,label,section').filter((e) => { const t = tx(e); return t.length < 40 && fn(t) && vis(e); }).sort(byLenDeep)[0];
+    const inBox = (box, fn) => Array.from(box.querySelectorAll('button,[role=button],a')).find((x) => vis(x) && fn(tx(x)))
+      || Array.from(box.querySelectorAll('div,span,p')).filter((x) => vis(x) && fn(tx(x))).sort(byLenDeep)[0];
+    // daftar elemen yang memuat kata promo (untuk laporan kalau gagal)
+    let dumpAt = 0, dumpTxt = '';
+    const dump = () => {
+      if (Date.now() - dumpAt < 500) return dumpTxt; // jangan hitung ulang tiap 60 ms
+      dumpAt = Date.now();
+      return (dumpTxt = $$('div,span,a,button,p,li').filter((e) => vis(e) && tx(e).includes('promo') && tx(e).length < 40).slice(0, 6).map((e) => e.tagName.toLowerCase() + ':' + tx(e).slice(0, 24)).join(' ; ') || 'tidak ada');
+    };
+    // setelah klik Reset Promo: tunggu kolom jadi kosong & aktif (di video sekitar setengah detik)
+    const promoDrawerOpen = () => {
+      const d = document.getElementById('daftar-promo-drawer');
+      if (d) return vis(d);
+      return !!$$('div,span,p,b,strong,h1,h2,h3,h4').find((e) => vis(e) && tx(e) === 'daftar promo');
+    };
+    const waitReset = async () => {
+      for (let w = 0; w < 60 && left(); w++) {
+        await sleep(50);
+        const q = getPromoInp();
+        if (q && !q.disabled && !q.readOnly && !(q.value || '').trim()) return;
+        if (w > 4 && !promoDrawerOpen()) return; // di situs asli drawer menutup sendiri sesudah Reset; putaran berikutnya membukanya lagi
+      }
+    };
+    // tries = jumlah percobaan pasang kode; waitMs = batas menunggu tombol/kolom promo muncul (dicek tiap 60 ms, langsung diklik begitu ada)
+    const promoPass = async (tries, waitMs) => {
+    const t0 = Date.now();
+    let lastOpen = 0;
+    for (let i = 0; i < tries && left(); i++) {
+      if (alreadyApplied()) { diag('sudah terpasang (kode tampil di Pakai Promo)'); promoOk = true; break; }
       const inp = getPromoInp();
       if (!inp) {
-        if (submitted) { promoOk = true; break; } // kolom hilang setelah submit = promo terpasang
-        const m = btn((t) => t.includes('pilih promo lainnya'));
-        if (m && i >= 5) click(m);
-        await sleep(300);
-        continue;
+        if (submitted) { diag('OK: kolom input hilang setelah submit'); promoOk = true; break; }
+        // kolom input belum ada: kalau ada promo lain menempel, tombol Reset Promo bisa ada duluan -> klik dulu
+        const rs = btn((t) => t.includes('reset promo')) || anyEl((t) => t.includes('reset promo'));
+        if (rs) { diag('promo menempel, klik Reset Promo (' + (i + 1) + ')'); click(rs); lastOpen = 0; await waitReset(); continue; }
+        // belum ada promo menempel: buka daftar promo supaya kolom input muncul
+        // "Pilih Promo Lainnya" belum tentu <button>; cari tulisan itu dulu (div/span biasa pun boleh), baru cadangan lama
+        const openFn = (t) => t.includes('pilih promo lainnya') || t.includes('lihat promo');
+        const m = btn(openFn) || anyEl(openFn) || btn((t) => t.includes('daftar promo') || t === 'pakai promo');
+        if (m && Date.now() - lastOpen > 1500) { lastOpen = Date.now(); click(m); }
+        // bagian "Pakai Promo" belum ada sama sekali (bukan sekadar memuat) -> jangan buang waktu, ulangi nanti setelah QRIS dipilih
+        const secThere = !!find('div,span,p,h1,h2,h3,h4', (t) => t === 'pakai promo') || body().includes('sedang memuat promo');
+        diag('kolom input promo tidak ketemu' + (m ? ', tombol buka promo ada: ' + tx(m).slice(0, 20) : ', tombol buka promo JUGA tidak ada') + ' | input terlihat: ' + ($$('input').filter((x) => vis(x)).map((x) => x.placeholder || x.type).join(', ') || 'tidak ada') + ' | elemen promo: ' + dump() + ' (' + (i + 1) + ')');
+        if (Date.now() - t0 > waitMs || (!secThere && Date.now() - t0 > 1500)) break;
+        await sleep(60); i--; continue;
       }
+      const box = boxOf(inp);
+      const cur = (inp.value || '').toLowerCase();
+      if (cur.includes(code) && (inp.disabled || inp.readOnly)) { diag('OK: ' + P.code + ' sudah terpasang'); promoOk = true; break; }
+      // promo LAIN sudah terpasang (mis. PASTIKESBEK) -> lepas dulu lewat Reset Promo
+      const bt0 = (box.innerText || '').toLowerCase();
+      const otherApplied = !cur.includes(code) && (!!cur || /kamu dapat diskon|klik .reset promo/.test(bt0));
+      const rst = inBox(box, (t) => t.includes('reset promo')) || btn((t) => t.includes('reset promo')) || anyEl((t) => t.includes('reset promo'));
+      if (otherApplied && rst) { diag('promo lain terpasang (' + (cur || 'terdeteksi dari teks').slice(0, 18) + '), reset dulu'); click(rst); lastOpen = 0; await waitReset(); continue; }
+      goTo(inp);
       setVal(inp, P.code);
-      await sleep(150);
-      const b = find('button', (t) => t === 'pakai promo' || t === 'pakai' || t === 'gunakan');
+      // hanya tombol di samping kolom input; JANGAN "Gunakan" (itu tombol kartu Promo Terbaik)
+      const findPay = () => inBox(box, (t) => t === 'pakai promo' || t === 'pakai' || t === 'terapkan');
+      let b = null;
+      for (let w = 0; w < 12; w++) { await sleep(50); b = findPay(); if (b && !b.disabled) break; }
       if (b) click(b);
       else inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
       submitted = true;
-      await sleep(1200);
-      if (!errNear(inp)) { promoOk = true; break; }
-      say('Promo gagal, coba lagi (' + (i + 1) + ')', '2/5');
+      // tunggu hasil (maks 2,5 dtk): berhasil = popup Daftar Promo menutup sendiri & kolom input hilang; gagal = tulisan error di kotaknya
+      let outcome = '', boxTxt = '', err = '';
+      for (let w = 0; w < 50 && left(); w++) {
+        await sleep(50);
+        const ni = getPromoInp();
+        if (!ni) { outcome = 'closed'; break; }
+        boxTxt = (boxOf(ni).innerText || '').toLowerCase();
+        err = snip(boxTxt, NEW_RE);
+        if (err) { outcome = 'error'; break; }
+        if ((ni.disabled || ni.readOnly) && (ni.value || '').toLowerCase().includes(code)) { outcome = 'locked'; break; }
+      }
+      if (outcome === 'closed') { diag('OK: popup promo menutup sendiri, ' + P.code + ' terpasang'); promoOk = true; break; }
+      if (outcome === 'locked') { diag('OK: ' + P.code + ' terpasang'); promoOk = true; break; }
+      if (outcome === 'error') { diag('ERROR di kolom promo: ' + err + ' (' + (i + 1) + ')'); await sleep(1000); continue; }
+      const ni2 = getPromoInp();
+      const val = ((ni2 && ni2.value) || '').toLowerCase();
+      if (val.includes(code) && /diskon|berhasil/.test(boxTxt)) { diag('OK: ' + P.code + ' terpasang'); promoOk = true; break; }
+      diag('terpasang bukan ' + P.code + ': ' + (val || 'kosong').slice(0, 25) + ' (' + (i + 1) + ')');
+      await sleep(500);
     }
-    if (!promoOk) return stop('promo gagal dipasang');
+    };
+    // percobaan pertama singkat (urutan tetap: promo dulu). Kalau kolom promo belum muncul, diulang lagi setelah QRIS dipilih (langkah 4).
+    await promoPass(4, 10000);
+    if (promoOk) await sleep(150);
+    else { say('Promo belum bisa, diulang setelah pilih QRIS', '2/5'); await sleep(800); }
 
     // 3. isi ID
     say('Isi ID akun', '3/5');
     const getIns = () =>
-      $$('input').filter((x) => vis(x) && !/promo|cari|search/i.test(x.placeholder || '') && ['text', 'tel', 'number', ''].includes(x.type));
+      $$('input').filter((x) => vis(x) && x !== getPromoInp() && !/promo|cari|search/i.test(x.placeholder || '') && ['text', 'tel', 'number', ''].includes(x.type));
     let list;
     while (left() && (list = getIns()).length < ids.length) await sleep(150);
+    goTo(list[0]);
     ids.forEach((v, i) => setVal(list[i], v));
     await sleep(300);
 
@@ -573,6 +733,20 @@
     }
     await sleep(500);
 
+    // 4b. ulangi promo kalau tadi belum terpasang (bagian Pakai Promo biasanya sudah muncul setelah QRIS dipilih)
+    if (!promoOk && left()) {
+      stage = '4/5';
+      say('Isi promo ' + P.code + ' (ulang)', stage);
+      await promoPass(CFG.MAX_PROMO_RETRY, 10000);
+      if (!promoOk) {
+        if (!CFG.DRY_RUN) return stop('promo gagal dipasang: ' + why);
+        say('GAGAL (tes), lanjut: ' + why, stage); await sleep(4000);
+      } else { await sleep(150); }
+      const l2 = getIns(); // isi ulang ID kalau sempat terhapus saat popup promo
+      if (l2.length >= ids.length) { goTo(l2[0]); ids.forEach((v, i) => setVal(l2[i], v)); }
+      await sleep(300);
+    }
+
     // 5. cek ID -> mengerti -> cek total bayar -> bayar
     say('Cek dan bayar', '5/5');
     // Teks situs: ML "Informasi User ID ditemukan", FF "Informasi Player ID Free Fire ditemukan", kotak hasil "Informasi Ditemukan";
@@ -584,8 +758,12 @@
     const NF_RE = /informasi\s+(?:(?:user|player)\s+id(?:\s+free\s+fire)?(?:\s+(?:dan|&)\s+(?:zone|server)\s+id)?\s+)?tidak\s+ditemukan/;
     const idFound = () => /informasi\s+(?:(?:user|player)\s+id(?:\s+free\s+fire)?\s+)?ditemukan/.test(body());
     const idMissing = () => NF_RE.test(body()) && $$('div,span,p,h1,h2,h3,h4,h5,label,small,b,strong').some((e) => { const t = tx(e); return t.length < 160 && NF_RE.test(t) && inView(e); });
+    const LIMIT_MSG = 'Pembelian Produk Dibatasi: ID ini sudah pernah beli produk ini (1x), ganti akun';
+    const limitPopup = () => body().includes('pembelian produk dibatasi') && $$('div,span,p,h1,h2,h3,h4,b,strong').some((e) => { const t = tx(e); return t.length < 60 && t.includes('pembelian produk dibatasi') && inView(e); });
     let firstMissAt = 0, idSeen = false, checkedAt = 0;
+    let lastCheckClick = 0, lastTotalClick = 0; // jangan klik berulang selagi situs masih memproses
     while (left()) {
+      if (limitPopup()) return stop(LIMIT_MSG);
       const missingNow = checkedAt > 0 && idMissing();
       const foundNow = idFound();
       if (missingNow) firstMissAt = firstMissAt || Date.now();
@@ -599,15 +777,22 @@
         if (selState() === 'wrong') return stop('produk terpilih bukan ' + ownTitle + ', cek halaman');
         if (CFG.DRY_RUN) return stop('DRY RUN sukses, tombol Bayar ketemu (tidak diklik)');
         click(b);
-        await sleep(2500);
-        running = false; say('SELESAI, QRIS siap, silakan bayar');
+        // sesudah Bayar: drawer "Yuk, Selesaikan pembayaran" = berhasil; popup "Pembelian Produk Dibatasi" = ditolak
+        let paid = false;
+        for (let w = 0; w < 100; w++) {
+          await sleep(100);
+          if (limitPopup()) return stop(LIMIT_MSG);
+          if (body().includes('selesaikan pembayaran') || /thankyou|invoice/.test(location.pathname)) { paid = true; break; }
+        }
+        running = false;
+        say(paid ? 'SELESAI, halaman pembayaran QRIS terbuka, silakan bayar' : 'Bayar diklik tapi halaman pembayaran belum terlihat, cek manual');
         try { navigator.vibrate && navigator.vibrate([500, 200, 500, 200, 500]); } catch (e) {}
         return;
       }
       if ((b = btn((t) => t === 'mengerti'))) click(b);
-      else if ((b = btn((t) => /^cek (user|player) id/.test(t))) && !isDis(b)) { click(b); checkedAt = checkedAt || Date.now(); }
-      else if ((b = btn((t) => t === 'cek total bayar')) && !isDis(b)) click(b);
-      await sleep(600);
+      else if ((b = btn((t) => /^cek (user|player) id/.test(t))) && !isDis(b)) { if (Date.now() - lastCheckClick > 3500) { lastCheckClick = Date.now(); click(b); } checkedAt = checkedAt || Date.now(); }
+      else if ((b = btn((t) => t === 'cek total bayar')) && !isDis(b)) { if (Date.now() - lastTotalClick > 2500) { lastTotalClick = Date.now(); click(b); } }
+      await sleep(250);
     }
     stop('timeout');
   }
@@ -631,6 +816,7 @@
         const now = Date.now();
         if (now >= target.getTime()) {
           clearInterval(iv);
+          campSet({ start: now, n: 1 });
           sessionStorage.setItem(KEY, String(now));
           location.reload();
         } else if (now - last > 250) {
