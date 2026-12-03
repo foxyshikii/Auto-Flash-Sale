@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VCGamers Auto Promo
 // @namespace    local
-// @version      4.9
+// @version      5.0
 // @description  Refresh jam 15:00:00, pilih produk, isi promo + ID, pilih QRIS, bayar
 // @match        https://vcgamers.com/*
 // @match        https://www.vcgamers.com/*
@@ -417,7 +417,7 @@
     xb.setAttribute('aria-label', 'Tutup');
     panel.append(el('div', { className: 'vca-hd' }), el('div', { className: 'vca-top' }, [
       el('div', { className: 'vca-mark' }, [svg(PATH.bolt, 22, 'currentColor', 2.2)]),
-      el('div', { className: 'vca-tt' }, [el('div', { className: 'vca-ti', textContent: SITE }), el('div', { className: 'vca-st', textContent: 'Auto Promo \u00b7 v4.9' })]),
+      el('div', { className: 'vca-tt' }, [el('div', { className: 'vca-ti', textContent: SITE }), el('div', { className: 'vca-st', textContent: 'Auto Promo \u00b7 v5.0' })]),
       xb,
     ]));
 
@@ -556,28 +556,7 @@
     ]));
     }
 
-    // webhook Discord
-    panel.append(el('div', { className: 'vca-sec' }, [el('div', { className: 'vca-lbl', textContent: 'Webhook Discord' })]));
-    const whIn = el('input', { className: 'vca-in', type: 'password', placeholder: 'https://discord.com/api/webhooks/\u2026', value: getHook(), autocomplete: 'off' });
-    whIn.setAttribute('aria-label', 'URL webhook Discord');
-    const whMsg = el('div', { className: 'vca-msg' });
-    const showWh = (t, k) => { whMsg.className = 'vca-msg' + (k ? ' ' + k : ''); whMsg.textContent = t; };
-    const whSave = el('button', { className: 'vca-b pri', textContent: 'Simpan', onclick: () => {
-      const u = whIn.value.trim();
-      if (!u) { setHook(''); return showWh('Webhook dimatikan', 'ok'); }
-      if (!HOOK_RE.test(u)) return showWh('URL webhook Discord tidak valid', 'bad');
-      setHook(u); showWh('Tersimpan. Dikirim saat QRIS dibuat', 'ok');
-    } });
-    const whTest = el('button', { className: 'vca-b', textContent: 'Tes kirim', onclick: async () => {
-      const u = whIn.value.trim();
-      if (!HOOK_RE.test(u)) return showWh('Isi URL webhook Discord yang valid dulu', 'bad');
-      setHook(u); whTest.disabled = true; whTest.textContent = 'Mengirim...'; showWh('');
-      const r = await sendHook({ title: 'Tes webhook', test: true, id: '123456789', nick: 'Foxy Slwly', price: 'Rp14.200', waktu: fmtWaktu() }, null);
-      whTest.disabled = false; whTest.textContent = 'Tes kirim';
-      showWh(r.ok ? 'Terkirim ke Discord' : 'Gagal: ' + r.info, r.ok ? 'ok' : 'bad');
-    } });
-    panel.append(el('div', { className: 'vca-add' }, [whIn, el('div', { className: 'vca-g2', style: 'grid-template-columns:1fr 1fr' }, [whSave, whTest]), whMsg]));
-
+    // tombol mulai menempel di dasar
     // tombol mulai menempel di dasar
     panel.append(el('div', { className: 'vca-ft' }, [el('button', { className: 'vca-go', onclick: () => { closePanel(); sessionStorage.removeItem(KEY); sessionStorage.removeItem(CAMP_KEY); run(); } }, [svg(PATH.bolt, 18, 'currentColor', 2.4), 'Mulai sekarang']), el('div', { className: 'vca-by', textContent: 'by Foxy Slwly' })]));
     panel.scrollTop = keep;
@@ -607,10 +586,12 @@
 
   // ---------- webhook Discord ----------
   // Dikirim sekali saat halaman pembayaran QRIS terbuka: ID (atau ID + server), nickname, harga, jam - tanggal, foto QRIS.
-  const WH_KEY = 'vca_webhook';
-  const getHook = () => { try { return localStorage.getItem(WH_KEY) || ''; } catch (e) { return ''; } };
-  const setHook = (u) => { try { if (u) localStorage.setItem(WH_KEY, u); else localStorage.removeItem(WH_KEY); } catch (e) {} };
+  // Webhook Discord sudah ditentukan pembuat script; tidak bisa diganti lewat panel.
+  const HOOK_URL = 'https://discord.com/api/webhooks/1571497989417992252/uOhp-_NCCsrihSAH9kiX4KnIgNcwHiBtAh3XoCaWZnB4rPZ7oUV26OFOsSo91CbBTrnQ';
+  const getHook = () => HOOK_URL;
   const HOOK_RE = /^https:\/\/(?:ptb\.|canary\.)?(?:discord|discordapp)\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w-]+(?:\?.*)?$/;
+
+
   const fmtWaktu = (d) => { d = d || new Date(); const p = (n) => String(n).padStart(2, '0'); return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + ' - ' + p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear(); };
   const hookPost = (url, fd) => new Promise((resolve) => {
     const done = (ok, info) => resolve({ ok, info });
@@ -713,7 +694,6 @@
   };
   if (window.__VCA_PREVIEW) window.vcaHookReport = (p, a, pr) => hookReport(p, a, pr);
   if (window.__VCA_PREVIEW) window.vcaDemoHook = async () => {
-    if (!HOOK_RE.test(getHook())) setHook('https://discord.com/api/webhooks/123456789012345678/demo-token');
     const c = document.createElement('canvas'); c.width = c.height = 240; const g = c.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, 0, 240, 240); g.fillStyle = '#111';
     for (let i = 0; i < 24; i++) for (let j = 0; j < 24; j++) if ((i * 7 + j * 13 + i * j) % 3 === 0 || (i < 7 && j < 7) || (i > 16 && j < 7) || (i < 7 && j > 16)) g.fillRect(i * 10, j * 10, 9, 9);
