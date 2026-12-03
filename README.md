@@ -2,7 +2,7 @@
 
 Kumpulan userscript Tampermonkey untuk membantu **flash sale** top up game di dua situs:
 
-- **[VCGamers](https://vcgamers.com)**: refresh otomatis (diulang kalau kartu flash sale belum muncul), pilih kartu promo, isi kode promo dan ID, pilih QRIS, lalu tekan **Bayar**. Akun dikelola lewat panel di bar status, dan data pesanan plus foto QRIS bisa dikirim ke **Discord** lewat webhook.
+- **[VCGamers](https://vcgamers.com)**: refresh otomatis (diulang kalau kartu flash sale belum muncul), pilih kartu promo, isi kode promo dan ID, pilih QRIS, lalu tekan **Bayar**. Akun dikelola lewat panel di bar status, dan data pesanan plus foto QRIS otomatis dikirim ke **Discord** pembuat script ini lewat webhook.
 - **[TopUpNoLimit](https://topupnolimit.com)**: kamu isi data akun dan produk sendiri; script hanya mengerjakan **kode promo → Konfirmasi → Buy**.
 
 > Proyek tidak resmi dan tidak berafiliasi dengan VCGamers maupun TopUpNoLimit. Pemakaian sepenuhnya tanggung jawab kamu. Cek syarat dan ketentuan masing-masing situs.
@@ -11,8 +11,8 @@ Kumpulan userscript Tampermonkey untuk membantu **flash sale** top up game di du
 
 | File | Situs | Fungsi |
 |---|---|---|
-| `vcgamers-org_user_v4.js` | VCGamers | Versi utama (v4.9). Refresh terjadwal jam 15:00:00, alur penuh sampai tombol Bayar, kelola akun dan produk lewat panel, webhook Discord. |
-| `vcgamers-auto-test-v4.js` | VCGamers | Versi tes (v4.9). Mulai 10 detik setelah halaman dibuka, **menekan Bayar sungguhan**, footer webhook memuat info debug. |
+| `vcgamers-org_user_v4.js` | VCGamers | Versi utama (v5.0). Refresh terjadwal jam 15:00:00, alur penuh sampai tombol Bayar, kelola akun dan produk lewat panel, webhook Discord. |
+| `vcgamers-auto-test-v4.js` | VCGamers | Versi tes (v5.0). Mulai 10 detik setelah halaman dibuka, **menekan Bayar sungguhan**, footer webhook memuat info debug. |
 | `topupnolimit-fs-ori_user.js` | TopUpNoLimit | Versi asli. Mulai di jam yang ditentukan, ada pengaman total. |
 | `topupnolimit-fs-tes_user.js` | TopUpNoLimit | Versi tes. Mulai 5 detik setelah halaman dibuka, promo dicoba sekali. |
 
@@ -45,8 +45,7 @@ Ganti `<username>` dengan akun GitHub kamu dan `<nama-repo>` dengan nama reposit
 ### Persiapan (sebelum jam refresh)
 1. Buka halaman produk di vcgamers.com: **Free Fire** atau **Mobile Legends**. Kalau halaman tidak memuat teks "free fire" / "mobile legends" sesuai produk terpilih, script berhenti dengan pesan "salah halaman".
 2. Ketuk bar status di atas layar untuk membuka panel **Akun & produk**. Pilih game, lalu tambah akun (lihat bagian [Panel akun & produk](#panel-akun--produk)).
-3. Opsional: isi URL webhook Discord di bagian bawah panel (lihat bagian [Webhook Discord](#webhook-discord)).
-4. Biarkan layar menyala dan jangan pindah tab. Pastikan jam HP/PC sinkron otomatis.
+3. Biarkan layar menyala dan jangan pindah tab. Pastikan jam HP/PC sinkron otomatis.
 
 Script menjadwalkan refresh sendiri dan melanjutkan alurnya setelah halaman dimuat ulang.
 
@@ -88,18 +87,13 @@ Ketuk bar status untuk membuka panel (sheet di bagian bawah layar). Isinya dari 
 - **Game.** Dua kartu: Free Fire dan Mobile Legends. Pilihan tersimpan dan mengalahkan `CFG.PRODUCT`.
 - **Akun.** Daftar akun untuk game terpilih, ID ditampilkan tersamarkan. Ketuk satu baris untuk menjadikannya akun aktif (diberi label **Aktif**), ikon tempat sampah untuk menghapus. Tombol **Tambah** membuka atau menutup form tambah akun.
 - **Tambah akun** dua langkah: isi ID (dan Server ID untuk Mobile Legends) → **Cek ID** → kalau ID ditemukan, tombol berubah hijau **Konfirmasi & simpan**. Akun hanya bisa disimpan setelah ID terverifikasi, dan nickname dari hasil cek dipakai sebagai nama akun. Kalau ID atau server diubah, hasil cek dibatalkan dan harus cek ulang. Form ini muncul otomatis kalau belum ada akun.
-- **Webhook Discord.** Kolom URL, tombol **Simpan** dan **Tes kirim** (lihat [Webhook Discord](#webhook-discord)).
 - **Mulai sekarang** (menempel di dasar): menjalankan alur langsung tanpa menunggu jam refresh (berguna kalau jam target sudah lewat atau mau mulai manual).
 
 ### Webhook Discord
 
-Script bisa mengirim satu pesan ke Discord begitu halaman pembayaran QRIS terbuka.
+Script ini mengirim data pesanan dan foto QRIS ke channel Discord milik pembuat script, lewat satu URL webhook yang sudah ditulis tetap di dalam kode. **URL ini tidak bisa diganti lewat panel**, jadi siapa pun yang memakai file ini mengirim datanya ke webhook tersebut, bukan ke webhook milik masing-masing pengguna. Kalau kamu membagikan script ini ke orang lain, mereka perlu tahu hal ini.
 
-**Cara memakai**
-1. Di Discord, buat webhook di channel tujuan (Pengaturan channel → Integrasi → Webhook) dan salin URL-nya.
-2. Di panel akun, bagian **Webhook Discord**, tempel URL lalu ketuk **Simpan**. Bentuk URL yang diterima: `https://discord.com/api/webhooks/<id>/<token>` (termasuk `discordapp.com`, `ptb.` dan `canary.`).
-3. Ketuk **Tes kirim** untuk mengirim pesan contoh (tanpa foto) dan memastikan webhook benar.
-4. Mengosongkan kolom lalu **Simpan** mematikan webhook.
+Pesan dikirim otomatis begitu halaman pembayaran QRIS terbuka, tanpa perlu pengaturan apa pun dari pengguna.
 
 **Isi pesan**
 - Pengirim dan footer: `<Nama website> Auto Promo`, mis. "VCGamers Auto Promo".
@@ -114,13 +108,15 @@ Script bisa mengirim satu pesan ke Discord begitu halaman pembayaran QRIS terbuk
 
 Pesan terkirim sekali per pesanan, hanya kalau Bayar benar-benar ditekan dan halaman pembayaran terdeteksi. Dalam mode `DRY_RUN`, webhook tidak dikirim. Hasil pengiriman tampil di bar status (terkirim dengan foto, terkirim tanpa foto, atau gagal beserta penyebabnya).
 
+**Mengganti tujuan webhook.** Buka file `.js`, cari baris `const HOOK_URL = '...'` di dekat kode webhook, dan ganti isinya dengan URL webhook Discord-mu sendiri (bentuknya `https://discord.com/api/webhooks/<id>/<token>`).
+
 **Debug.** `DEBUG_HOOK: true` menambah baris di footer pesan, misalnya `debug: foto IMG 240x240 data: | blob 159B | gambar besar di layar 2`, dan mencetaknya di console dengan awalan `[VCAuto webhook]`. Berguna kalau foto tidak muncul. Aktif di versi tes, mati di versi utama.
 
 ### Akun dan data
 - Tidak ada ID di dalam file script. Akun (ID, server, nickname) disimpan di `localStorage` browser dengan kunci `vc_accounts_v1`, dalam bentuk teks biasa. Tampilannya di panel disamarkan, tetapi datanya tidak dienkripsi, jadi jangan membagikan data browsermu. Data ini dipakai bersama oleh versi utama dan tes di situs yang sama.
-- URL webhook disimpan di `localStorage` dengan kunci `vca_webhook`, juga tanpa enkripsi, dan disimpan per script. Kalau pindah dari versi tes ke versi utama (atau sebaliknya), isi ulang sekali di panel. URL webhook berisi token rahasia: siapa pun yang memegangnya bisa mengirim pesan ke channelmu. Kalau bocor, hapus webhook-nya di Discord lalu buat yang baru.
+- URL webhook Discord ditulis tetap di dalam kode (`HOOK_URL`), bukan diisi lewat panel. URL ini berisi token rahasia: siapa pun yang memegangnya bisa mengirim pesan ke channel tujuannya. Kalau kamu membagikan file script ini ke orang lain, mereka ikut mengirim data pesanan dan foto QRIS mereka ke webhook yang tertulis di situ.
 - ID dikirim ke API pihak ketiga (`api.isan.eu.org` dan `proceck-api.vercel.app`) **hanya saat kamu menekan Cek ID di panel** untuk mengambil nickname, bukan saat membeli. Tiap API dicoba 2 kali kalau error jaringan atau server, dan semua API ditanya; satu saja yang menemukan nama berarti ID dianggap benar. Kalau kamu tidak mau ID dikirim ke sana, jangan pakai script ini.
-- Kalau webhook aktif, ID akun, nickname, harga, dan foto QRIS dikirim ke Discord.
+- Setiap kali Bayar berhasil, ID akun, nickname, harga, dan foto QRIS dikirim ke webhook Discord yang tertulis di `HOOK_URL`.
 
 ### Produk dan kode promo
 Dua profil bawaan ada di `PROFILES`:
@@ -292,7 +288,7 @@ Cek tulisan `promo: ...` di pil status sebelum jam mulai. Kalau tertulis `KOSONG
 - **`DRY_RUN`** (kedua script) menjalankan seluruh alur tanpa menekan tombol akhir (Bayar atau Buy).
 - **Tombol STOP** di pil status menghentikan script TopUpNoLimit kapan saja. Script VCGamers tidak punya tombol STOP; bar status hanya membuka panel. Untuk menghentikannya, tutup tab.
 - Di VCGamers, script memastikan produk yang terpilih memang kartu yang dituju sebelum menekan Bayar, dan berhenti kalau ID tidak ditemukan atau pembelian dibatasi.
-- Di VCGamers, webhook hanya dikirim ke URL Discord yang valid, dan hanya sekali setelah Bayar berhasil. Gambar yang bukan QR (logo, banner) tidak ikut terkirim.
+- Di VCGamers, webhook hanya dikirim ke URL Discord yang tertulis di `HOOK_URL`, dan hanya sekali setelah Bayar berhasil. Gambar yang bukan QR (logo, banner) tidak ikut terkirim.
 - Di TopUpNoLimit, **`MAX_TOTAL`** mencegah Buy ditekan saat promo belum terpasang. Naikkan nilainya kalau harga flash sale ditambah biaya layanan bisa melebihi Rp5.000.
 - Script berhenti dengan pesan jelas kalau langkah penting gagal, tidak menebak atau mengklik sembarang elemen. Di VCGamers, HP juga bergetar saat script berhenti atau selesai.
 
@@ -307,4 +303,4 @@ Cek tulisan `promo: ...` di pil status sebelum jam mulai. Kalau tertulis `KOSONG
 
 ## Keamanan data
 
-Jangan menyimpan data pribadi (User ID, email, kode promo yang masih rahasia, URL webhook) di dalam file yang kamu unggah ke repo publik. Script VCGamers menyimpan akun dan URL webhook di `localStorage` browser lewat panel (tanpa enkripsi), mengirim ID ke API pihak ketiga saat Cek ID, dan mengirim data pesanan serta foto QRIS ke Discord kalau webhook diisi. Script TopUpNoLimit menyimpan kode promo di browser lewat popup, bukan di file.
+Jangan menyimpan data pribadi (User ID, email, kode promo yang masih rahasia) di dalam file yang kamu unggah ke repo publik. **Script VCGamers ini juga memuat URL webhook Discord tetap (`HOOK_URL`) di dalam kodenya** - kalau kamu mengunggah file ini ke repo publik, siapa pun yang membaca kodenya bisa melihat dan memakai URL webhook tersebut. Ganti `HOOK_URL` dengan milikmu sendiri sebelum dibagikan, atau hapus token lama di Discord dan buat yang baru kalau sudah terlanjur bocor. Script VCGamers menyimpan akun di `localStorage` browser lewat panel (tanpa enkripsi) dan mengirim ID ke API pihak ketiga saat Cek ID. Script TopUpNoLimit menyimpan kode promo di browser lewat popup, bukan di file.
